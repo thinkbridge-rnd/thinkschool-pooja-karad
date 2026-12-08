@@ -103,6 +103,8 @@ the test calls `Advance`, so tests can assert exact timestamps.
 | Method | Endpoint | Description |
 |---|---|---|
 | POST | /api/auth/login | Log in; returns tokens |
+| POST | /api/auth/refresh | Exchange a refresh token for a new pair |
+| POST | /api/auth/logout | Revoke a refresh token |
 | GET | /api/quotes?page=1&size=10 | Get paginated quotes |
 | POST | /api/quotes | Create a quote (token required) |
 | GET | /api/quotes/{id} | Get quote by ID |
@@ -154,7 +156,7 @@ register endpoint.
   BCrypt check, so neither the message nor the response time reveals which
   emails exist.
 - The refresh token is 64 random bytes; only its SHA-256 hash is stored in
-  `RefreshTokens`. There is no refresh endpoint yet.
+  `RefreshTokens`. It is single-use and rotated on every refresh (see below).
 
 **Try it** (app running on port 5000):
 
@@ -185,6 +187,70 @@ WWW-Authenticate: Bearer error="invalid_token", error_description="The token exp
 
 `QuotesApi.Tests/AuthTests.cs` covers the same cases automatically; the expired
 token is minted with a `FakeClock` set one hour in the past.
+
+## Refresh token rotation
+
+Access tokens last 15 minutes; refresh tokens last 7 days, are stored
+server-side (as SHA-256 hashes), and work **once**. Every token issued from one
+login belongs to the same **family**:
+
+```text
+login → R1 ──refresh──▶ R2 ──refresh──▶ R3 (current)
+        revoked,           revoked,
+        replaced by R2     replaced by R3
+```
+
+| Column | Meaning |
+|---|---|
+| `TokenHash` | SHA-256 of the token; the raw token is never stored |
+| `UserId` | Owner |
+| `FamilyId` | Same for every token in one login's chain |
+| `ExpiresAt` | Issue time + `Jwt:RefreshTokenDays` |
+| `RevokedAt` | When it was used, logged out, or revoked with its family |
+| `ReplacedByTokenHash` | Hash of the token that replaced it (a hash, not the raw token, so the table never holds a usable token) |
+
+`POST /api/auth/refresh` with `{"refresh_token": "..."}`:
+
+1. Unknown, expired, logged-out or already-revoked token → `401`.
+2. **Already replaced → reuse.** A legitimate client only holds the newest token,
+   so this copy has leaked. Every token in the family is revoked, so the attacker
+   and the user must both log in again, and a security warning is logged (event
+   `4001 RefreshTokenReuse`, with user id and family id; never the token).
+3. Otherwise a new access + refresh pair is issued in the same family, and the
+   old token gets `RevokedAt = now` and `ReplacedByTokenHash = hash(new token)`.
+
+Every failure returns the same `401 "Invalid refresh token."`; the reason is only
+in the server log.
+
+**Racing refreshes:** `RevokedAt` is an EF concurrency token. If two requests
+refresh the same token at the same moment, only one save succeeds; the other is
+treated as reuse and revokes the family.
+
+`POST /api/auth/logout` with `{"refresh_token": "..."}` revokes the token if it is
+active and always returns `204`, so it never reveals whether the token existed.
+Access tokens already issued stay valid until they expire (at most 15 minutes).
+
+**Try it:**
+
+```bash
+LOGIN='{"email":"demo@quotes.local","password":"<your password>"}'
+R1=$(curl -s -X POST http://localhost:5000/api/auth/login -H "Content-Type: application/json" -d "$LOGIN" \
+  | python3 -c "import sys, json; print(json.load(sys.stdin)['refresh_token'])")
+
+# Rotate: R1 → R2 (200)
+R2=$(curl -s -X POST http://localhost:5000/api/auth/refresh -H "Content-Type: application/json" \
+  -d "{\"refresh_token\":\"$R1\"}" | python3 -c "import sys, json; print(json.load(sys.stdin)['refresh_token'])")
+
+# Reuse R1 → 401, and the app log shows "Security: refresh token reuse detected"
+curl -i -X POST http://localhost:5000/api/auth/refresh -H "Content-Type: application/json" -d "{\"refresh_token\":\"$R1\"}"
+
+# The chain is dead: R2 → 401 as well
+curl -i -X POST http://localhost:5000/api/auth/refresh -H "Content-Type: application/json" -d "{\"refresh_token\":\"$R2\"}"
+```
+
+`QuotesApi.Tests/RefreshTokenTests.cs` covers rotation, reuse detection (the
+whole chain revoked and the security event logged), reuse isolation between
+logins, logout, and expired tokens.
 
 ## Quote entity
 
@@ -330,6 +396,7 @@ QuotesApi.Tests/
 ├── CollectionTests.cs
 ├── CancellationTests.cs
 ├── AuthTests.cs
+├── RefreshTokenTests.cs
 └── TestSettings.cs
 QuotesApi.Tests.Domain/
 ├── CollectionInvariantTests.cs

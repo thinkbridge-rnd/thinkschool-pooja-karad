@@ -77,6 +77,17 @@ public class QuotesDbContext : DbContext
             entity.Property(t => t.CreatedAt).IsRequired();
             entity.Property(t => t.ExpiresAt).IsRequired();
 
+            entity.Property(t => t.FamilyId).IsRequired();
+            entity.HasIndex(t => t.FamilyId);
+
+            entity.Property(t => t.ReplacedByTokenHash)
+                .HasMaxLength(64);
+
+            // Two requests refreshing the same token at once: the second save fails
+            // because RevokedAt changed under it, so a token is never rotated twice.
+            entity.Property(t => t.RevokedAt)
+                .IsConcurrencyToken();
+
             entity.HasOne<User>()
                 .WithMany()
                 .HasForeignKey(t => t.UserId)
