@@ -24,5 +24,6 @@ using (var scope = app.Services.CreateScope())
 
 // Register API endpoints
 app.MapQuoteEndpoints();
+app.MapCollectionEndpoints();
 
 app.Run();

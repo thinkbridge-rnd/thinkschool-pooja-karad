@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using QuotesApi.Domain;
 
 namespace QuotesApi.Middleware;
 
@@ -25,6 +26,25 @@ public class ExceptionHandlingMiddleware
             when (context.RequestAborted.IsCancellationRequested)
         {
             _logger.LogInformation("Request was cancelled.");
+        }
+        catch (DomainException exception) when (!context.Response.HasStarted)
+        {
+            _logger.LogWarning("Business rule violated: {Message}", exception.Message);
+
+            context.Response.Clear();
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            context.Response.ContentType = "application/problem+json";
+
+            var problem = new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Business rule violated.",
+                Detail = exception.Message,
+                Instance = context.Request.Path
+            };
+
+            await context.Response.WriteAsJsonAsync(
+                problem, (System.Text.Json.JsonSerializerOptions?)null, "application/problem+json");
         }
         catch (Exception exception)
         {
