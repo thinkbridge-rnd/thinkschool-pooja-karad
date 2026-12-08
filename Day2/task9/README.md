@@ -55,6 +55,9 @@ From the `task8` folder:
 dotnet test QuotesApi/QuotesApi.sln
 ```
 
+This runs both test projects: `QuotesApi.Tests` (clock and cancellation) and
+`QuotesApi.Tests.Domain` (aggregate invariants).
+
 ## Dependency injection
 
 Every service declares what it needs in its constructor (or, for minimal API
@@ -166,6 +169,35 @@ client disconnects
 - `Middleware_returns_499_when_the_client_aborts` asserts the middleware sets
   status 499 for an aborted request.
 
+## Domain tests
+
+`QuotesApi.Tests.Domain/CollectionInvariantTests.cs` tests every invariant the
+`Collection` aggregate enforces. The aggregate is plain C#, so the tests run in
+memory: no DbContext, no fixtures, no setup methods. Each test arranges a
+collection, acts once, and asserts the exception or the resulting state.
+
+| Rule | Tests |
+|---|---|
+| Name is 3–80 characters after trimming | empty, whitespace only, under 3, over 80 throw; exactly 80 is allowed; name is trimmed |
+| Owner is required | missing owner throws |
+| At most 50 quotes | the 51st item throws; exactly 50 is allowed |
+| A quote appears only once | a duplicate quote ID throws |
+| Only existing items can be removed | removing a missing item throws; adding then removing leaves zero items |
+
+Run only the domain tests from the `task9` folder:
+
+```bash
+dotnet test QuotesApi.Tests.Domain --logger "console;verbosity=normal"
+```
+
+12 tests pass. The test bodies take about 35 ms in total, about 25 ms of which
+is one-time warm-up (JIT and FluentAssertions start-up) in the first test; every
+other test takes 3 ms or less. The `Duration` in the summary line (about 58 ms)
+also includes xUnit's own start-up.
+
+FluentAssertions is pinned to 7.2.0, the last version under the Apache 2.0
+license; version 8 and later need a paid license for commercial use.
+
 ## Project Structure
 
 ```text
@@ -184,4 +216,6 @@ QuotesApi.Tests/
 ├── FakeClock.cs
 ├── CollectionTests.cs
 └── CancellationTests.cs
+QuotesApi.Tests.Domain/
+└── CollectionInvariantTests.cs
 ```
