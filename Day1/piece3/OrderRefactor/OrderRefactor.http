@@ -1,0 +1,20 @@
+@OrderRefactor_HostAddress = http://localhost:5070
+
+GET {{OrderRefactor_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
+
+POST {{OrderRefactor_HostAddress}}/api/orders
+Content-Type: application/json
+
+{
+  "customerName": "Example Customer",
+  "email": "customer@example.com",
+  "shippingAddress": "123 Main Street",
+  "shippingMethod": "standard",
+  "state": "CA",
+  "items": [{ "productId": 1, "quantity": 2 }]
+}
+
+###
