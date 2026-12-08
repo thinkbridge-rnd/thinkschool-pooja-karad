@@ -25,6 +25,7 @@ An ASP.NET Core 10 Minimal API built using Entity Framework Core and SQLite.
 - Structured logging
 - Cancellation that flows from the request through every layer to EF Core
 - Automatic database migrations at startup
+- JWT login with your own issuer; writes to `/api/quotes` need a bearer token
 
 ## Run Locally
 
@@ -38,6 +39,14 @@ Restore dependencies:
 
 ```bash
 dotnet restore
+```
+
+Set the secrets once (stored outside the repo by `dotnet user-secrets`; the app
+will not start without a signing key):
+
+```bash
+dotnet user-secrets set "Jwt:SigningKey" "$(openssl rand -base64 48)"
+dotnet user-secrets set "DemoUser:Password" "<choose a password>"
 ```
 
 Start the API:
@@ -93,15 +102,89 @@ the test calls `Advance`, so tests can assert exact timestamps.
 
 | Method | Endpoint | Description |
 |---|---|---|
+| POST | /api/auth/login | Log in; returns tokens |
 | GET | /api/quotes?page=1&size=10 | Get paginated quotes |
-| POST | /api/quotes | Create a quote |
+| POST | /api/quotes | Create a quote (token required) |
 | GET | /api/quotes/{id} | Get quote by ID |
-| DELETE | /api/quotes/{id} | Soft-delete quote |
+| DELETE | /api/quotes/{id} | Soft-delete quote (token required) |
 | POST | /api/collections | Create a collection |
 | GET | /api/collections/{id} | Get collection by ID |
 | POST | /api/collections/{id}/items | Add a quote to a collection |
 | DELETE | /api/collections/{id}/items/{quoteId} | Remove a quote from a collection |
 | DELETE | /api/collections/{id} | Delete a collection |
+
+## Authentication
+
+The API issues and validates its own JWTs.
+
+```text
+POST /api/auth/login {"email", "password"}
+  → find the user by email → BCrypt.Verify(password, PasswordHash)
+  → {"access_token", "refresh_token", "expires_in"}
+
+POST/DELETE /api/quotes with  Authorization: Bearer <access_token>
+  → UseAuthentication checks signature, issuer, audience and expiry
+  → UseAuthorization enforces RequireAuthorization(), or returns 401
+```
+
+`POST` and `DELETE /api/quotes` require a token; both `GET`s and the collection
+endpoints stay open.
+
+**Settings** (`JwtOptions`, bound from the `Jwt` section with `IOptions` and
+validated at startup):
+
+| Setting | Where | Default |
+|---|---|---|
+| `Jwt:Issuer`, `Jwt:Audience` | `appsettings.json` | `QuotesApi` |
+| `Jwt:AccessTokenMinutes` | `appsettings.json` | 15 |
+| `Jwt:RefreshTokenDays` | `appsettings.json` | 7 |
+| `Jwt:SigningKey` | user-secrets locally; environment variable or secret store elsewhere | none: startup fails without a key of at least 32 bytes |
+
+In Development a demo user is created at startup from `DemoUser:Email`
+(`demo@quotes.local`) and `DemoUser:Password` (user-secrets). There is no
+register endpoint.
+
+**Security choices**
+
+- Passwords are hashed with BCrypt (`BCrypt.Net-Next`); only the hash is stored.
+- Tokens are signed with HS256 and a key of at least 256 bits from configuration.
+- Validation checks issuer, audience, signing key, algorithm (HS256 only) and
+  lifetime, with a 30-second `ClockSkew` instead of the 5-minute default.
+- An unknown email and a wrong password return the same `401`, and both run a
+  BCrypt check, so neither the message nor the response time reveals which
+  emails exist.
+- The refresh token is 64 random bytes; only its SHA-256 hash is stored in
+  `RefreshTokens`. There is no refresh endpoint yet.
+
+**Try it** (app running on port 5000):
+
+```bash
+# 1. No token → 401
+curl -i -X POST http://localhost:5000/api/quotes \
+  -H "Content-Type: application/json" -d '{"author":"Ada","text":"Hi"}'
+
+# Log in and keep the access token
+TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"demo@quotes.local","password":"<your password>"}' \
+  | python3 -c "import sys, json; print(json.load(sys.stdin)['access_token'])")
+
+# 2. Valid token → 201 Created
+curl -i -X POST http://localhost:5000/api/quotes \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"author":"Ada","text":"Hi"}'
+```
+
+For an expired token, start the app with a one-minute lifetime
+(`Jwt__AccessTokenMinutes=1 dotnet run --urls http://localhost:5000`), log in,
+wait about 90 seconds, and repeat request 2. The response is `401` with:
+
+```http
+WWW-Authenticate: Bearer error="invalid_token", error_description="The token expired at '...'"
+```
+
+`QuotesApi.Tests/AuthTests.cs` covers the same cases automatically; the expired
+token is minted with a `FakeClock` set one hour in the past.
 
 ## Quote entity
 
@@ -238,13 +321,16 @@ QuotesApi/
 ├── Migrations/
 ├── Models/
 ├── Repositories/
-├── Services/          IClock, SystemClock, quote request validator, CollectionService
+├── Options/           JwtOptions
+├── Services/          IClock, SystemClock, quote request validator, CollectionService, AuthService
 ├── Program.cs
 └── QuotesApi.csproj
 QuotesApi.Tests/
 ├── FakeClock.cs
 ├── CollectionTests.cs
-└── CancellationTests.cs
+├── CancellationTests.cs
+├── AuthTests.cs
+└── TestSettings.cs
 QuotesApi.Tests.Domain/
 ├── CollectionInvariantTests.cs
 └── QuoteTests.cs

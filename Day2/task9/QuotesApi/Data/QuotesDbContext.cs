@@ -15,6 +15,10 @@ public class QuotesDbContext : DbContext
 
     public DbSet<Collection> Collections => Set<Collection>();
 
+    public DbSet<User> Users => Set<User>();
+
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -39,6 +43,44 @@ public class QuotesDbContext : DbContext
 
             // Soft-deleted quotes are invisible to every query.
             entity.HasQueryFilter(q => !q.IsDeleted);
+        });
+
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.HasKey(u => u.Id);
+
+            entity.Property(u => u.Email)
+                .IsRequired()
+                .HasMaxLength(User.EmailMaxLength);
+
+            entity.HasIndex(u => u.Email)
+                .IsUnique();
+
+            // A BCrypt hash is 60 characters.
+            entity.Property(u => u.PasswordHash)
+                .IsRequired()
+                .HasMaxLength(100);
+        });
+
+        modelBuilder.Entity<RefreshToken>(entity =>
+        {
+            entity.HasKey(t => t.Id);
+
+            // SHA-256 as hex is 64 characters.
+            entity.Property(t => t.TokenHash)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.HasIndex(t => t.TokenHash)
+                .IsUnique();
+
+            entity.Property(t => t.CreatedAt).IsRequired();
+            entity.Property(t => t.ExpiresAt).IsRequired();
+
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Collection>(entity =>

@@ -42,7 +42,7 @@ public static class EndpointRouteBuilderExtensions
             });
         });
 
-        // POST: Create a quote
+        // POST: Create a quote (requires a bearer token)
         group.MapPost("/", async (
             CreateQuoteRequest request,
             IQuoteRequestValidator validator,
@@ -69,7 +69,8 @@ public static class EndpointRouteBuilderExtensions
 
             return Results.Created(
                 $"/api/quotes/{created.Id}", created);
-        });
+        })
+        .RequireAuthorization();
 
         // GET: Retrieve a quote by ID
         group.MapGet("/{id:int}", async (
@@ -85,7 +86,7 @@ public static class EndpointRouteBuilderExtensions
                 : Results.Ok(quote);
         });
 
-        // DELETE: Soft-delete a quote
+        // DELETE: Soft-delete a quote (requires a bearer token)
         group.MapDelete("/{id:int}", async (
             int id,
             IQuoteRepository repository,
@@ -97,7 +98,8 @@ public static class EndpointRouteBuilderExtensions
             return deleted
                 ? Results.NoContent()
                 : Results.NotFound();
-        });
+        })
+        .RequireAuthorization();
 
         return app;
     }
