@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using QuotesApi.Data;
 using QuotesApi.Models;
-using QuotesApi.Services;
 
 namespace QuotesApi.Repositories;
 
@@ -9,16 +8,13 @@ public class QuoteRepository : IQuoteRepository
 {
     private readonly QuotesDbContext _context;
     private readonly ILogger<QuoteRepository> _logger;
-    private readonly IClock _clock;
 
     public QuoteRepository(
         QuotesDbContext context,
-        ILogger<QuoteRepository> logger,
-        IClock clock)
+        ILogger<QuoteRepository> logger)
     {
         _context = context;
         _logger = logger;
-        _clock = clock;
     }
 
     public async Task<(IReadOnlyList<Quote> Items, int TotalCount)>
@@ -52,8 +48,7 @@ public class QuoteRepository : IQuoteRepository
     public async Task<Quote> AddAsync(
         Quote quote, CancellationToken cancellationToken)
     {
-        quote.CreatedAt = _clock.UtcNow.UtcDateTime;
-
+        // CreatedAt is already set by Quote.Create.
         _context.Quotes.Add(quote);
 
         await _context.SaveChangesAsync(cancellationToken);
@@ -67,18 +62,20 @@ public class QuoteRepository : IQuoteRepository
     public async Task<bool> DeleteAsync(
         int id, CancellationToken cancellationToken)
     {
+        // Deleted quotes are hidden by the query filter, so deleting twice returns false.
         var quote = await _context.Quotes
             .FirstOrDefaultAsync(q => q.Id == id, cancellationToken);
 
         if (quote is null)
             return false;
 
-        _context.Quotes.Remove(quote);
+        // Soft delete: the row stays, so collections that hold this quote stay valid.
+        quote.Delete();
 
         await _context.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
-            "Deleted quote with ID {QuoteId}", id);
+            "Soft-deleted quote with ID {QuoteId}", id);
 
         return true;
     }

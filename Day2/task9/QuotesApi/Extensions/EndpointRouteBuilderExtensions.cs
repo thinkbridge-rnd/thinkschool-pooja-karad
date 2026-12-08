@@ -47,21 +47,25 @@ public static class EndpointRouteBuilderExtensions
             CreateQuoteRequest request,
             IQuoteRequestValidator validator,
             IQuoteRepository repository,
+            IClock clock,
             CancellationToken cancellationToken) =>
         {
+            // Request shape only ([Required]); the business rules live in Quote.Create.
             var errors = validator.Validate(request);
 
             if (errors.Count > 0)
                 return Results.ValidationProblem(errors);
 
-            var quote = new Quote
-            {
-                Author = request.Author.Trim(),
-                Text = request.Text.Trim()
-            };
+            var result = Quote.Create(request.Author, request.Text, clock);
+
+            if (!result.IsSuccess)
+                return Results.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "Invalid quote.",
+                    detail: result.Error);
 
             var created = await repository.AddAsync(
-                quote, cancellationToken);
+                result.Value!, cancellationToken);
 
             return Results.Created(
                 $"/api/quotes/{created.Id}", created);
@@ -81,7 +85,7 @@ public static class EndpointRouteBuilderExtensions
                 : Results.Ok(quote);
         });
 
-        // DELETE: Delete a quote
+        // DELETE: Soft-delete a quote
         group.MapDelete("/{id:int}", async (
             int id,
             IQuoteRepository repository,
@@ -101,11 +105,10 @@ public static class EndpointRouteBuilderExtensions
 
 public class CreateQuoteRequest
 {
+    // Lengths are checked by Quote.Create, the single source of truth.
     [Required]
-    [StringLength(100, MinimumLength = 1)]
     public string Author { get; set; } = string.Empty;
 
     [Required]
-    [StringLength(1000, MinimumLength = 1)]
     public string Text { get; set; } = string.Empty;
 }

@@ -16,7 +16,8 @@ An ASP.NET Core 10 Minimal API built using Entity Framework Core and SQLite.
 - Retrieve quotes with pagination
 - Create a quote
 - Retrieve a quote by ID
-- Delete a quote
+- Soft-delete a quote
+- Rich `Quote` entity that cannot be created invalid
 - Request validation using ValidationProblemDetails
 - Centralized exception handling using ProblemDetails
 - Dependency injection with singleton, scoped and transient services
@@ -80,7 +81,7 @@ across all requests and corrupt state.
 
 No code calls `DateTime.UtcNow` directly. It asks `IClock` instead:
 
-- `QuoteRepository` gets `IClock` through its constructor and sets `Quote.CreatedAt`.
+- `Quote.Create(author, text, clock)` stamps `CreatedAt` from the clock it is given.
 - `Collection.AddItem(quoteId, clock)` takes the clock as a parameter, because
   EF Core (not the DI container) creates the `Collection` entity.
 
@@ -95,12 +96,39 @@ the test calls `Advance`, so tests can assert exact timestamps.
 | GET | /api/quotes?page=1&size=10 | Get paginated quotes |
 | POST | /api/quotes | Create a quote |
 | GET | /api/quotes/{id} | Get quote by ID |
-| DELETE | /api/quotes/{id} | Delete quote |
+| DELETE | /api/quotes/{id} | Soft-delete quote |
 | POST | /api/collections | Create a collection |
 | GET | /api/collections/{id} | Get collection by ID |
 | POST | /api/collections/{id}/items | Add a quote to a collection |
 | DELETE | /api/collections/{id}/items/{quoteId} | Remove a quote from a collection |
 | DELETE | /api/collections/{id} | Delete a collection |
+
+## Quote entity
+
+`Quote` is a rich entity: it protects its own rules instead of relying on
+whoever creates it.
+
+- **Construction** goes through `Quote.Create(author, text, clock)`, which trims
+  the input and returns a `Result<Quote>`: either the quote or a domain error.
+  There is no public constructor and no public setter.
+- **Author** is 1–200 characters and **Text** is 1–1000 characters, after trimming.
+- **Text never changes** after creation; no method can change it.
+- **Delete is a soft delete**: `Delete()` sets `IsDeleted`. The row stays, so
+  collections that hold the quote keep a valid reference. A global EF query
+  filter hides deleted quotes from every query, so `GET` returns 404 for them and
+  they cannot be added to collections.
+
+`POST /api/quotes` checks the request shape (`[Required]`) with
+`IQuoteRequestValidator`, then calls `Quote.Create`. A rule violation returns
+`400` ProblemDetails:
+
+```http
+HTTP/1.1 400 Bad Request
+
+{"title":"Invalid quote.","status":400,"detail":"Author must be between 1 and 200 characters."}
+```
+
+See [WHY.md](WHY.md) for why the entity was moved from an anemic to a rich model.
 
 ## Collection aggregate
 
@@ -172,7 +200,8 @@ client disconnects
 ## Domain tests
 
 `QuotesApi.Tests.Domain/CollectionInvariantTests.cs` tests every invariant the
-`Collection` aggregate enforces. The aggregate is plain C#, so the tests run in
+`Collection` aggregate enforces, and `QuoteTests.cs` does the same for `Quote`
+(length limits and their boundaries, trimming, the clock time, soft delete). The aggregate is plain C#, so the tests run in
 memory: no DbContext, no fixtures, no setup methods. Each test arranges a
 collection, acts once, and asserts the exception or the resulting state.
 
@@ -190,7 +219,7 @@ Run only the domain tests from the `task9` folder:
 dotnet test QuotesApi.Tests.Domain --logger "console;verbosity=normal"
 ```
 
-12 tests pass. The test bodies take about 35 ms in total, about 25 ms of which
+The 12 Collection tests pass. Their test bodies take about 35 ms in total, about 25 ms of which
 is one-time warm-up (JIT and FluentAssertions start-up) in the first test; every
 other test takes 3 ms or less. The `Duration` in the summary line (about 58 ms)
 also includes xUnit's own start-up.
@@ -217,5 +246,6 @@ QuotesApi.Tests/
 ├── CollectionTests.cs
 └── CancellationTests.cs
 QuotesApi.Tests.Domain/
-└── CollectionInvariantTests.cs
+├── CollectionInvariantTests.cs
+└── QuoteTests.cs
 ```
