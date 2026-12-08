@@ -30,6 +30,9 @@ public sealed class CancellationTests : IDisposable
             // Startup migrations run against a throwaway database, never quotes.db.
             builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={_dbPath}");
 
+            // The app refuses to start without a JWT signing key.
+            builder.UseSetting("Jwt:SigningKey", TestSettings.JwtSigningKey);
+
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<ICollectionRepository>();
