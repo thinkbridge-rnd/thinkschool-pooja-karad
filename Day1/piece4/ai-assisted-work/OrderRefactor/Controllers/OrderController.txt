@@ -1,0 +1,314 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace OrderRefactor.Controllers;
+
+[ApiController]
+[Route("api/orders")]
+public class OrderController : ControllerBase
+{
+    private readonly OrderDbContext db;
+
+    public OrderController(OrderDbContext context)
+    {
+        db = context;
+    }
+
+    [HttpPost]
+    public async Task<object> CreateOrder([FromBody] CreateOrderRequest request)
+    {
+        await Task.Delay(1);
+
+        if (request == null)
+        {
+            return BadRequest(new { message = "Order is required" });
+        }
+
+        if (request.CustomerName == null || request.CustomerName == "")
+        {
+            return BadRequest(new { message = "Customer name is required" });
+        }
+
+        if (request.Items == null || request.Items.Count == 0)
+        {
+            return BadRequest(new { message = "Add at least one item" });
+        }
+
+        var order = new Order();
+        order.CustomerName = request.CustomerName;
+        order.CustomerEmail = request.Email;
+        order.ShippingAddress = request.ShippingAddress;
+        order.CreatedAt = DateTime.UtcNow;
+        order.Status = "New";
+        order.Items = new List<OrderItem>();
+
+        decimal subtotal = 0;
+        decimal discount = 0;
+        decimal tax = 0;
+        decimal shipping = 0;
+        var messages = new List<string>();
+        var products = db.Products.ToList();
+
+        for (int i = 0; i < request.Items.Count; i++)
+        {
+            var item = request.Items[i];
+            if (item.Quantity <= 0)
+            {
+                return BadRequest(new { message = "Invalid quantity" });
+            }
+
+            var product = products.FirstOrDefault(p => p.Id == item.ProductId);
+            if (!product!.IsActive)
+            {
+                return BadRequest(new { message = "Product is inactive" });
+            }
+
+            if (product == null)
+            {
+                return BadRequest(new { message = "Product not found" });
+            }
+
+            if (product.StockQuantity < item.Quantity)
+            {
+                return BadRequest(new
+                {
+                    message = "Not enough stock",
+                    product = product.Name,
+                    available = product.StockQuantity
+                });
+            }
+        }
+
+        for (int i = 0; i < request.Items.Count - 1; i++)
+        {
+            var line = request.Items[i];
+            var product = db.Products.FirstOrDefault(p => p.Id == line.ProductId);
+            if (product != null)
+            {
+                decimal lineTotal = product.Price * line.Quantity;
+                if (line.Quantity >= 10)
+                {
+                    lineTotal = lineTotal * 0.95m;
+                    messages.Add("Bulk discount applied to " + product.Name);
+                }
+
+                var orderItem = new OrderItem();
+                orderItem.ProductId = product.Id;
+                orderItem.ProductName = product.Name;
+                orderItem.Quantity = line.Quantity;
+                orderItem.UnitPrice = product.Price;
+                orderItem.LineTotal = lineTotal;
+                order.Items.Add(orderItem);
+                subtotal = subtotal + lineTotal;
+
+                try
+                {
+                    product.StockQuantity = product.StockQuantity - line.Quantity;
+                    db.SaveChanges();
+                }
+                catch { }
+            }
+        }
+
+        if (request.CouponCode != null)
+        {
+            if (request.CouponCode.ToUpper() == "SAVE10")
+            {
+                if (subtotal >= 50)
+                {
+                    discount = subtotal * 0.10m;
+                    messages.Add("Coupon applied");
+                }
+                else
+                {
+                    messages.Add("Coupon requires a minimum purchase");
+                }
+            }
+            else if (request.CouponCode.ToUpper() == "SAVE20")
+            {
+                if (subtotal >= 200)
+                {
+                    discount = subtotal * 0.20m;
+                    messages.Add("Coupon applied");
+                }
+                else
+                {
+                    messages.Add("Coupon requires a minimum purchase");
+                }
+            }
+            else
+            {
+                messages.Add("Coupon was not recognized");
+            }
+        }
+
+        if (request.IsPriorityCustomer)
+        {
+            if (subtotal >= 100)
+            {
+                discount = discount + 5;
+            }
+        }
+
+        if (request.ShippingMethod == "express")
+        {
+            shipping = 20;
+            if (subtotal > 500)
+            {
+                shipping = 10;
+            }
+        }
+        else
+        {
+            shipping = 8;
+            if (subtotal > 100)
+            {
+                shipping = 0;
+            }
+        }
+
+        if (request.State == "CA")
+        {
+            tax = (subtotal - discount) * 0.075m;
+        }
+        else if (request.State == "NY")
+        {
+            tax = (subtotal - discount) * 0.08m;
+        }
+        else
+        {
+            tax = (subtotal - discount) * 0.05m;
+        }
+
+        order.Subtotal = subtotal;
+        order.Discount = discount;
+        order.Tax = tax;
+        order.Shipping = shipping;
+        order.Total = subtotal - discount + tax + shipping;
+        order.ShippingMethod = request.ShippingMethod;
+
+        try
+        {
+            db.Orders.Add(order);
+            db.SaveChanges();
+        }
+        catch { }
+
+        try
+        {
+            var previousOrders = db.Orders
+                .Where(o => o.CustomerEmail == request.Email)
+                .ToList();
+            if (previousOrders.Count > 5)
+            {
+                order.IsRepeatCustomer = true;
+                db.SaveChanges();
+            }
+        }
+        catch { }
+
+        try
+        {
+            if (order.Total > 1000)
+            {
+                order.Status = "Review";
+                db.SaveChanges();
+                messages.Add("Order requires review");
+            }
+            else
+            {
+                order.Status = "Pending";
+                db.SaveChanges();
+            }
+        }
+        catch { }
+
+        return Ok(new
+        {
+            success = true,
+            orderId = order.Id,
+            customer = order.CustomerName,
+            email = order.CustomerEmail,
+            status = order.Status,
+            subtotal = order.Subtotal,
+            discount = order.Discount,
+            tax = order.Tax,
+            shipping = order.Shipping,
+            total = order.Total,
+            items = order.Items,
+            messages = messages,
+            created = order.CreatedAt
+        });
+    }
+}
+
+public class CreateOrderRequest
+{
+    public string? CustomerName { get; set; }
+    public string? Email { get; set; }
+    public string? ShippingAddress { get; set; }
+    public string? ShippingMethod { get; set; }
+    public string? State { get; set; }
+    public string? CouponCode { get; set; }
+    public bool IsPriorityCustomer { get; set; }
+    public List<CreateOrderItemRequest>? Items { get; set; }
+}
+
+public class CreateOrderItemRequest
+{
+    public int ProductId { get; set; }
+    public int Quantity { get; set; }
+}
+
+public class Order
+{
+    public int Id { get; set; }
+    public string? CustomerName { get; set; }
+    public string? CustomerEmail { get; set; }
+    public string? ShippingAddress { get; set; }
+    public string? ShippingMethod { get; set; }
+    public string? Status { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public bool IsRepeatCustomer { get; set; }
+    public decimal Subtotal { get; set; }
+    public decimal Discount { get; set; }
+    public decimal Tax { get; set; }
+    public decimal Shipping { get; set; }
+    public decimal Total { get; set; }
+    public List<OrderItem> Items { get; set; } = new();
+}
+
+public class OrderItem
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public int ProductId { get; set; }
+    public string? ProductName { get; set; }
+    public int Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal LineTotal { get; set; }
+}
+
+public class Product
+{
+    public int Id { get; set; }
+    public string? Name { get; set; }
+    public decimal Price { get; set; }
+    public int StockQuantity { get; set; }
+    public bool IsActive { get; set; }
+}
+
+public class OrderDbContext : DbContext
+{
+    public OrderDbContext(DbContextOptions<OrderDbContext> options) : base(options)
+    {
+    }
+
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<Product> Products => Set<Product>();
+}
