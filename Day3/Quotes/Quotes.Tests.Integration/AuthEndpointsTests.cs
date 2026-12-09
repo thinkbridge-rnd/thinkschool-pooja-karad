@@ -5,13 +5,14 @@ using FluentAssertions;
 
 namespace Quotes.Tests.Integration;
 
-public class AuthEndpointsTests
+[Collection(SqlServerCollection.Name)]
+public class AuthEndpointsTests(SqlServerFixture sqlServer)
 {
     [Fact]
     public async Task Login_CorrectPassword_Returns200WithTokens()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
 
         // Act
@@ -30,7 +31,7 @@ public class AuthEndpointsTests
     public async Task Login_WrongPassword_Returns401()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
 
         // Act
@@ -45,7 +46,7 @@ public class AuthEndpointsTests
     public async Task Refresh_ReusingRotatedToken_Returns200Then401()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
 
@@ -62,7 +63,7 @@ public class AuthEndpointsTests
     public async Task Logout_ThenRefresh_Returns204Then401()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
 
@@ -80,7 +81,7 @@ public class AuthEndpointsTests
     {
         // Arrange: the fake clock makes the app sign a token as if it were an hour ago,
         // so its 15-minute lifetime has already ended.
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         factory.Clock.UtcNow = DateTimeOffset.UtcNow.AddHours(-1);
         var tokens = await Api.LoginAsDemoUserAsync(client);

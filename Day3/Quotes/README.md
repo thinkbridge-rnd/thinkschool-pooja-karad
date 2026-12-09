@@ -9,7 +9,8 @@ An ASP.NET Core 10 Minimal API built using Entity Framework Core and SQLite.
 - .NET 10
 - ASP.NET Core Minimal API
 - Entity Framework Core 10
-- SQLite
+- SQLite (local development, unit tests)
+- SQL Server 2022 (integration tests, via Testcontainers)
 
 ## Features
 
@@ -73,7 +74,7 @@ This runs all four test projects:
 |---|---|---|
 | `Quotes.Tests.Unit` | Unit (xUnit, FluentAssertions, NSubstitute) | One test class per production class: `QuoteRequestValidator`, `Quote`, `RefreshToken`, `AuthService`, `CollectionService` |
 | `QuotesApi.Tests.Domain` | Unit | Entity and aggregate invariants |
-| `Quotes.Tests.Integration` | Integration (`WebApplicationFactory`, in-memory SQLite, fake clock) | Every endpoint, success and failure paths, auth, ProblemDetails, migrations |
+| `Quotes.Tests.Integration` | Integration (`WebApplicationFactory`, real SQL Server via Testcontainers, fake clock) | Every endpoint, success and failure paths, auth, ProblemDetails, SQL Server migrations, datetime precision |
 | `QuotesApi.Tests` | Integration (`WebApplicationFactory`) | Auth, authorization, refresh tokens, cancellation |
 
 Unit tests are named `Method_StateUnderTest_ExpectedBehavior` and follow
@@ -87,21 +88,45 @@ interfaces, so its repositories are NSubstitute fakes.
 dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
 ```
 
-**Integration tests.** `QuotesApiFactory : WebApplicationFactory<Program>` boots
-the real app in memory and replaces only two services in `ConfigureWebHost`: the
-`QuotesDbContext` (a uniquely named in-memory SQLite database) and `IClock` (a
-`FakeClock` the test can set). Middleware, JWT validation, policies, endpoints,
-repositories and EF migrations stay real; `Program.cs` runs `MigrateAsync()` on
-the empty database at startup. Every test creates its own factory and
-`HttpClient`, so each one gets a fresh database and nothing is shared.
+**Integration tests (real SQL Server).** In-memory SQLite misses SQL Server
+behaviour (collation, transaction isolation, datetime precision), so these tests
+run against a real SQL Server 2022 started with Testcontainers.
+
+- `SqlServerFixture` (an xUnit collection fixture) starts one
+  `mcr.microsoft.com/mssql/server:2022-latest` container before the first test
+  and removes it after the last. Its connection string comes from the container.
+- `QuotesApiFactory : WebApplicationFactory<Program>` boots the real app and sets
+  `Database:Provider=SqlServer` plus that connection string, pointed at a database
+  name no other test uses. `Program.cs` runs `MigrateAsync()`, which creates the
+  database and applies the SQL Server migrations. `IClock` is replaced by a
+  `FakeClock`.
+- Every test creates its own factory and `HttpClient` and seeds its own data
+  (log in, create quotes), so each test gets a fresh database and nothing is shared.
+
+**Docker must be running** for these tests. The first run downloads the SQL Server
+image (about 1.5 GB); later runs reuse it. The other three test projects do not
+need Docker.
 
 ```bash
 dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"
 ```
 
+**Two databases, two sets of migrations.** The app uses SQLite by default.
+`Database:Provider=SqlServer` switches it to `SqlServerQuotesDbContext`, a subclass
+with the same model and its own migrations in `Migrations/SqlServer` (SQLite
+migrations use SQLite column types and cannot run on SQL Server). After a model
+change, add a migration for both, from the `QuotesApi` folder:
+
+```bash
+dotnet ef migrations add <Name> --context QuotesDbContext
+dotnet ef migrations add <Name> --context SqlServerQuotesDbContext --output-dir Migrations/SqlServer -- --Database:Provider SqlServer
+```
+
 **CI:** `.github/workflows/day3-quotes-tests.yml` (at the repository root) runs
 the same build and tests on every push and pull request that changes
-`Day3/Quotes`, and uploads the test results as an artifact.
+`Day3/Quotes`, and uploads the test results as an artifact. GitHub-hosted runners
+already have Docker, so Testcontainers works there with no setup; a separate step
+pulls the SQL Server image first.
 
 ## Dependency injection
 
@@ -564,11 +589,13 @@ Quotes.Tests.Unit/
 ├── FakeClock.cs
 └── InMemoryQuotesDb.cs
 Quotes.Tests.Integration/
-├── QuotesApiFactory.cs          WebApplicationFactory: in-memory SQLite + FakeClock
+├── SqlServerFixture.cs          Testcontainers: one SQL Server 2022 for the whole run
+├── QuotesApiFactory.cs          WebApplicationFactory: SQL Server (own database per test) + FakeClock
 ├── QuoteEndpointsTests.cs
 ├── CollectionEndpointsTests.cs
 ├── AuthEndpointsTests.cs
 ├── MigrationTests.cs
+├── SqlServerBehaviourTests.cs   checks only the real engine can fail (datetime precision)
 ├── Api.cs                       helpers that send real requests (login, create)
 └── FakeClock.cs
 QuotesApi.Tests.Domain/
