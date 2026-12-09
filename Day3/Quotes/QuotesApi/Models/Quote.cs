@@ -22,12 +22,17 @@ public class Quote
 
     public bool IsDeleted { get; private set; }
 
+    // The "sub" of the user who created the quote. Null for quotes created before
+    // ownership was recorded; nobody owns those, so nobody can delete them.
+    public string? CreatedBy { get; private set; }
+
     // Used by EF Core when loading from the database.
     private Quote()
     {
     }
 
-    public static Result<Quote> Create(string? author, string? text, IClock clock)
+    public static Result<Quote> Create(
+        string? author, string? text, IClock clock, string? createdBy = null)
     {
         var trimmedAuthor = author?.Trim() ?? string.Empty;
         var trimmedText = text?.Trim() ?? string.Empty;
@@ -44,10 +49,14 @@ public class Quote
         {
             Author = trimmedAuthor,
             Text = trimmedText,
-            CreatedAt = clock.UtcNow.UtcDateTime
+            CreatedAt = clock.UtcNow.UtcDateTime,
+            CreatedBy = createdBy
         });
     }
 
     // Soft delete is the only change allowed after creation. Deleting twice is harmless.
     public void Delete() => IsDeleted = true;
+
+    public bool IsOwnedBy(string? userId) =>
+        CreatedBy is not null && userId is not null && CreatedBy == userId;
 }

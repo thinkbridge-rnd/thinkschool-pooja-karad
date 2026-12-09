@@ -27,6 +27,7 @@ An ASP.NET Core 10 Minimal API built using Entity Framework Core and SQLite.
 - Automatic database migrations at startup
 - JWT login with your own issuer; writes to `/api/quotes` need a bearer token
 - Microsoft Entra ID access tokens accepted alongside internal JWTs
+- Authorization policies: a claim-based scope check and a custom "delete your own quote" rule
 
 ## Run Locally
 
@@ -238,8 +239,44 @@ curl -i -X POST http://localhost:5000/api/quotes \
   -d '{"author":"Seneca","text":"We suffer more in imagination than in reality."}'
 ```
 
-The response is `201 Created`. A token with a changed signature or payload gets `401`.
+The Entra token passes authentication, but the `can-edit-quotes` policy (see
+Authorization below) returns `403`, because Entra puts its scopes in `scp`, not
+`scope`. A token with a changed signature or payload gets `401`.
 `QuotesApi.Tests/AuthSchemeSelectionTests.cs` covers the scheme selection.
+
+## Authorization
+
+Authentication answers "who are you?" (`401` when the token is missing or
+invalid). Authorization answers "are you allowed?" (`403` when a valid caller
+breaks a rule). Endpoints name a **policy**, never a role, so a rule can change
+in one place. Both policies are defined in `Program.cs`:
+
+| Policy | Kind | Rule | Applied to |
+|---|---|---|---|
+| `can-edit-quotes` | Claim-based | `RequireClaim("scope", "quotes.write")` | `POST` and `DELETE /api/quotes` |
+| `can-delete-own-quote` | Custom requirement | The caller's `sub` equals the quote's `CreatedBy` | `DELETE /api/quotes/{id}` |
+
+- Internal tokens from `/api/auth/login` carry `scope = quotes.write`.
+- `QuoteOwnerRequirement` (an `IAuthorizationRequirement`) names the rule, and
+  `QuoteOwnerHandler` (an `AuthorizationHandler<QuoteOwnerRequirement>`) checks
+  it. The handler is registered as scoped and gets `IQuoteRepository` from DI. It
+  reads the quote `id` from the route, loads the quote and compares owners.
+- A missing quote passes the handler, so `DELETE` returns `404`, not `403`.
+- `Quote.CreatedBy` is set from the creator's `sub` (migration `AddQuoteOwner`).
+  Quotes created before this change have no owner, so nobody can delete them.
+
+| Request | Result |
+|---|---|
+| `POST` without a token | `401` |
+| `POST` with a valid token but no `quotes.write` scope | `403` |
+| `POST` with `quotes.write` | `201` |
+| `DELETE` another user's quote | `403` (quote is kept) |
+| `DELETE` your own quote | `204` |
+| `DELETE` a quote that doesn't exist | `404` |
+
+`QuotesApi.Tests/AuthorizationPolicyTests.cs` covers each row with tokens signed
+by the test key, and `QuotesApi.Tests.Domain/QuoteOwnershipTests.cs` covers
+`Quote.IsOwnedBy`.
 
 ## Refresh token rotation
 
@@ -433,6 +470,7 @@ license; version 8 and later need a paid license for commercial use.
 
 ```text
 QuotesApi/
+├── Authorization/     policy names, QuoteOwnerRequirement, QuoteOwnerHandler
 ├── Data/
 ├── Domain/
 ├── Extensions/
@@ -440,7 +478,7 @@ QuotesApi/
 ├── Migrations/
 ├── Models/
 ├── Repositories/
-├── Options/           JwtOptions
+├── Options/           JwtOptions, EntraOptions
 ├── Services/          IClock, SystemClock, quote request validator, CollectionService, AuthService
 ├── Program.cs
 └── QuotesApi.csproj
@@ -449,9 +487,12 @@ QuotesApi.Tests/
 ├── CollectionTests.cs
 ├── CancellationTests.cs
 ├── AuthTests.cs
+├── AuthSchemeSelectionTests.cs
+├── AuthorizationPolicyTests.cs
 ├── RefreshTokenTests.cs
 └── TestSettings.cs
 QuotesApi.Tests.Domain/
 ├── CollectionInvariantTests.cs
+├── QuoteOwnershipTests.cs
 └── QuoteTests.cs
 ```

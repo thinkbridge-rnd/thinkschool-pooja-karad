@@ -168,7 +168,9 @@ public sealed class AuthService : IAuthService
             [
                 new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
                 new Claim(JwtRegisteredClaimNames.Email, user.Email),
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+                // Permission checked by the "can-edit-quotes" policy.
+                new Claim("scope", "quotes.write")
             ]),
             IssuedAt = now.UtcDateTime,
             NotBefore = now.UtcDateTime,
