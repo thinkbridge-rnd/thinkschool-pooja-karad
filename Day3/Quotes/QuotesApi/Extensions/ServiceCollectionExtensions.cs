@@ -17,8 +17,20 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IClock, SystemClock>();
 
         // Scoped: one DbContext per HTTP request.
-        services.AddDbContext<QuotesDbContext>(options =>
-            options.UseSqlite(connectionString));
+        // Database:Provider picks the engine. SQLite is the default (local dev, quotes.db);
+        // SqlServer is used by the Testcontainers integration tests. Each has its own migrations.
+        var provider = configuration["Database:Provider"] ?? "Sqlite";
+        if (provider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            // Code still asks for QuotesDbContext; it gets the SQL Server subclass.
+            services.AddDbContext<QuotesDbContext, SqlServerQuotesDbContext>(options =>
+                options.UseSqlServer(connectionString));
+        }
+        else
+        {
+            services.AddDbContext<QuotesDbContext>(options =>
+                options.UseSqlite(connectionString));
+        }
 
         // Scoped: repositories share the request's DbContext.
         services.AddScoped<IQuoteRepository, QuoteRepository>();

@@ -19,6 +19,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: Day3/Quotes/QuotesApi
@@ -36,7 +37,15 @@ jobs:
       - name: Build
         run: dotnet build QuotesApi.sln --no-restore --configuration Release
 
-      # Tests set their own signing key and use temporary SQLite files: no secrets needed.
+      # The integration tests start a real SQL Server 2022 with Testcontainers.
+      # ubuntu-latest runners already have Docker running, so nothing else is needed.
+      # Hosted runners start empty, so the ~1.5 GB image is pulled on every run
+      # (about a minute here); pulling it in its own step shows that time separately.
+      - name: Pull SQL Server image
+        run: docker pull mcr.microsoft.com/mssql/server:2022-latest
+
+      # Unit tests use in-memory SQLite; integration tests use the SQL Server container.
+      # Tests set their own signing key, so no secrets are needed.
       - name: Test
         run: >
           dotnet test QuotesApi.sln --no-build --configuration Release

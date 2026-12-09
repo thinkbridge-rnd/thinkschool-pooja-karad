@@ -7,15 +7,16 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Quotes.Tests.Integration;
 
-// Every test creates its own factory (fresh app + fresh in-memory database) and its
-// own HttpClient. Nothing is shared between tests.
-public class QuoteEndpointsTests
+// Every test creates its own factory (fresh app + its own new database on the shared
+// SQL Server container) and its own HttpClient. Nothing is shared between tests.
+[Collection(SqlServerCollection.Name)]
+public class QuoteEndpointsTests(SqlServerFixture sqlServer)
 {
     [Fact]
     public async Task GetQuotes_AfterCreatingTwo_Returns200WithBoth()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
         await Api.CreateQuoteAsync(client, tokens.AccessToken, "First");
@@ -36,7 +37,7 @@ public class QuoteEndpointsTests
     public async Task GetQuotes_InvalidPaging_Returns400ValidationProblemDetails()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
 
         // Act
@@ -53,7 +54,7 @@ public class QuoteEndpointsTests
     public async Task PostQuote_WithToken_Returns201StampedByFakeClock()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
         var fixedTime = new DateTimeOffset(2026, 12, 9, 10, 30, 0, TimeSpan.Zero);
@@ -75,7 +76,7 @@ public class QuoteEndpointsTests
     public async Task PostQuote_WithoutToken_Returns401()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
 
         // Act
@@ -90,7 +91,7 @@ public class QuoteEndpointsTests
     public async Task PostQuote_EmptyAuthor_Returns400ValidationProblemDetails()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
 
@@ -109,7 +110,7 @@ public class QuoteEndpointsTests
     public async Task PostQuote_TextLongerThan1000_Returns400ProblemDetails()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
 
@@ -128,7 +129,7 @@ public class QuoteEndpointsTests
     public async Task GetQuoteById_ExistingAndMissing_Returns200Then404()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
         var id = await Api.CreateQuoteAsync(client, tokens.AccessToken);
@@ -146,7 +147,7 @@ public class QuoteEndpointsTests
     public async Task DeleteQuote_OwnQuote_Returns204AndHidesIt()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
         var id = await Api.CreateQuoteAsync(client, tokens.AccessToken);
@@ -163,7 +164,7 @@ public class QuoteEndpointsTests
     public async Task DeleteQuote_SomeoneElsesQuote_Returns403AndKeepsIt()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var demo = await Api.LoginAsDemoUserAsync(client);
         var id = await Api.CreateQuoteAsync(client, demo.AccessToken);

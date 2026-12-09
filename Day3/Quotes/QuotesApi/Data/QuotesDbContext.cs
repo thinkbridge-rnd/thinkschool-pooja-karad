@@ -11,6 +11,12 @@ public class QuotesDbContext : DbContext
     {
     }
 
+    // Lets SqlServerQuotesDbContext pass its own options type.
+    protected QuotesDbContext(DbContextOptions options)
+        : base(options)
+    {
+    }
+
     public DbSet<Quote> Quotes => Set<Quote>();
 
     public DbSet<Collection> Collections => Set<Collection>();

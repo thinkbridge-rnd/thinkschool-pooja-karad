@@ -6,13 +6,14 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Quotes.Tests.Integration;
 
-public class CollectionEndpointsTests
+[Collection(SqlServerCollection.Name)]
+public class CollectionEndpointsTests(SqlServerFixture sqlServer)
 {
     [Fact]
     public async Task PostCollection_WithToken_Returns201OwnedByCaller()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
 
@@ -31,7 +32,7 @@ public class CollectionEndpointsTests
     public async Task AddItem_ExistingQuote_Returns200StampedByFakeClock()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
         var quoteId = await Api.CreateQuoteAsync(client, tokens.AccessToken);
@@ -54,7 +55,7 @@ public class CollectionEndpointsTests
     public async Task AddItem_SameQuoteTwice_Returns400ProblemDetails()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
         var quoteId = await Api.CreateQuoteAsync(client, tokens.AccessToken);
@@ -78,7 +79,7 @@ public class CollectionEndpointsTests
     public async Task RemoveItemThenDeleteCollection_Owner_Returns200Then204()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
         var tokens = await Api.LoginAsDemoUserAsync(client);
         var quoteId = await Api.CreateQuoteAsync(client, tokens.AccessToken);
@@ -103,7 +104,7 @@ public class CollectionEndpointsTests
     public async Task GetCollection_Missing_Returns404()
     {
         // Arrange
-        await using var factory = new QuotesApiFactory();
+        await using var factory = new QuotesApiFactory(sqlServer);
         using var client = factory.CreateClient();
 
         // Act
