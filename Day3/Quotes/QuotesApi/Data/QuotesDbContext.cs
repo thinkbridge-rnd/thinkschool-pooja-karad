@@ -41,6 +41,9 @@ public class QuotesDbContext : DbContext
             entity.Property(q => q.IsDeleted)
                 .IsRequired();
 
+            entity.Property(q => q.CreatedBy)
+                .HasMaxLength(200);
+
             // Soft-deleted quotes are invisible to every query.
             entity.HasQueryFilter(q => !q.IsDeleted);
         });

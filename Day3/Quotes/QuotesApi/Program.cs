@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using QuotesApi.Authorization;
 using QuotesApi.Data;
 using QuotesApi.Extensions;
 using QuotesApi.Middleware;
@@ -10,6 +12,21 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 // JWT options, authentication and authorization
 builder.Services.AddJwtAuth(builder.Configuration);
+
+// Authorization policies: endpoints name a rule, not a role.
+builder.Services.AddAuthorization(options =>
+{
+    // Claim-based: the token must grant the quotes.write scope.
+    options.AddPolicy(Policies.CanEditQuotes, policy =>
+        policy.RequireClaim("scope", "quotes.write"));
+
+    // Custom requirement: only the quote's creator may delete it (QuoteOwnerHandler).
+    options.AddPolicy(Policies.CanDeleteOwnQuote, policy =>
+        policy.AddRequirements(new QuoteOwnerRequirement()));
+});
+
+// Scoped, because the handler uses the request's repository and DbContext.
+builder.Services.AddScoped<IAuthorizationHandler, QuoteOwnerHandler>();
 
 var app = builder.Build();
 

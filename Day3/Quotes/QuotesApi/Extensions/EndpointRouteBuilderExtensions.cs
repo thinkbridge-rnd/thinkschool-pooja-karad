@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using QuotesApi.Authorization;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
 using QuotesApi.Services;
@@ -42,9 +44,10 @@ public static class EndpointRouteBuilderExtensions
             });
         });
 
-        // POST: Create a quote (requires a bearer token)
+        // POST: Create a quote (requires the quotes.write scope)
         group.MapPost("/", async (
             CreateQuoteRequest request,
+            ClaimsPrincipal user,
             IQuoteRequestValidator validator,
             IQuoteRepository repository,
             IClock clock,
@@ -56,7 +59,9 @@ public static class EndpointRouteBuilderExtensions
             if (errors.Count > 0)
                 return Results.ValidationProblem(errors);
 
-            var result = Quote.Create(request.Author, request.Text, clock);
+            // Record the creator, so the can-delete-own-quote policy can check ownership.
+            var result = Quote.Create(
+                request.Author, request.Text, clock, createdBy: user.FindFirst("sub")?.Value);
 
             if (!result.IsSuccess)
                 return Results.Problem(
@@ -70,7 +75,7 @@ public static class EndpointRouteBuilderExtensions
             return Results.Created(
                 $"/api/quotes/{created.Id}", created);
         })
-        .RequireAuthorization();
+        .RequireAuthorization(Policies.CanEditQuotes);
 
         // GET: Retrieve a quote by ID
         group.MapGet("/{id:int}", async (
@@ -86,7 +91,7 @@ public static class EndpointRouteBuilderExtensions
                 : Results.Ok(quote);
         });
 
-        // DELETE: Soft-delete a quote (requires a bearer token)
+        // DELETE: Soft-delete a quote (quotes.write scope, and only the quote's creator)
         group.MapDelete("/{id:int}", async (
             int id,
             IQuoteRepository repository,
@@ -99,7 +104,7 @@ public static class EndpointRouteBuilderExtensions
                 ? Results.NoContent()
                 : Results.NotFound();
         })
-        .RequireAuthorization();
+        .RequireAuthorization(Policies.CanEditQuotes, Policies.CanDeleteOwnQuote);
 
         return app;
     }
