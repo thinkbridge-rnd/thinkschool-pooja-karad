@@ -67,9 +67,24 @@ From the `Day3/Quotes` folder:
 dotnet test QuotesApi/QuotesApi.sln
 ```
 
-This runs both test projects: `QuotesApi.Tests` (integration tests: auth,
-authorization, refresh tokens, cancellation) and `QuotesApi.Tests.Domain`
-(entity and aggregate invariants).
+This runs all three test projects:
+
+| Project | Kind | What it covers |
+|---|---|---|
+| `Quotes.Tests.Unit` | Unit (xUnit, FluentAssertions, NSubstitute) | One test class per production class: `QuoteRequestValidator`, `Quote`, `RefreshToken`, `AuthService`, `CollectionService` |
+| `QuotesApi.Tests.Domain` | Unit | Entity and aggregate invariants |
+| `QuotesApi.Tests` | Integration (`WebApplicationFactory`) | Auth, authorization, refresh tokens, cancellation |
+
+Unit tests are named `Method_StateUnderTest_ExpectedBehavior` and follow
+Arrange–Act–Assert with no shared setup: each test creates its own system under
+test, `FakeClock` and fakes. `[Theory]` + `[InlineData]` cover parameterized cases.
+`AuthService` uses `QuotesDbContext` directly, so its tests use an in-memory SQLite
+database (`InMemoryQuotesDb`) instead of a mock; `CollectionService` depends only on
+interfaces, so its repositories are NSubstitute fakes.
+
+```bash
+dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
+```
 
 **CI:** `.github/workflows/day3-quotes-tests.yml` (at the repository root) runs
 the same build and tests on every push and pull request that changes
@@ -527,6 +542,14 @@ QuotesApi.Tests/
 ├── TestTokens.cs
 ├── RefreshTokenTests.cs
 └── TestSettings.cs
+Quotes.Tests.Unit/
+├── QuoteRequestValidatorTests.cs
+├── QuoteTests.cs
+├── RefreshTokenTests.cs
+├── AuthServiceTests.cs
+├── CollectionServiceTests.cs
+├── FakeClock.cs
+└── InMemoryQuotesDb.cs
 QuotesApi.Tests.Domain/
 ├── CollectionInvariantTests.cs
 ├── QuoteOwnershipTests.cs

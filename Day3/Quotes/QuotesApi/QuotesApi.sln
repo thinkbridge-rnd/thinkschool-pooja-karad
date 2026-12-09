@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QuotesApi.Tests", "..\Quote
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QuotesApi.Tests.Domain", "..\QuotesApi.Tests.Domain\QuotesApi.Tests.Domain.csproj", "{22AC5391-ECB3-4FDD-8F77-20810F601A1F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Quotes.Tests.Unit", "..\Quotes.Tests.Unit\Quotes.Tests.Unit.csproj", "{157519D8-3778-47B1-A260-97AA6E2A6D40}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,6 +57,18 @@ Global
 		{22AC5391-ECB3-4FDD-8F77-20810F601A1F}.Release|x64.Build.0 = Release|Any CPU
 		{22AC5391-ECB3-4FDD-8F77-20810F601A1F}.Release|x86.ActiveCfg = Release|Any CPU
 		{22AC5391-ECB3-4FDD-8F77-20810F601A1F}.Release|x86.Build.0 = Release|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Debug|x64.Build.0 = Debug|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Debug|x86.Build.0 = Debug|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Release|Any CPU.Build.0 = Release|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Release|x64.ActiveCfg = Release|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Release|x64.Build.0 = Release|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Release|x86.ActiveCfg = Release|Any CPU
+		{157519D8-3778-47B1-A260-97AA6E2A6D40}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
