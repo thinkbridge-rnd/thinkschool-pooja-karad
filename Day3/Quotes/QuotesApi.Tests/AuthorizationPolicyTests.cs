@@ -1,12 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
-using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
 namespace QuotesApi.Tests;
@@ -132,24 +129,8 @@ public sealed class AuthorizationPolicyTests : IDisposable
             File.Delete(_dbPath + suffix);
     }
 
-    // An internal JWT signed with the test key. scope: null leaves the claim out.
-    private static string Token(string userId, string? scope = "quotes.write")
-    {
-        var claims = new Dictionary<string, object> { ["sub"] = userId };
-        if (scope is not null)
-            claims["scope"] = scope;
-
-        return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
-        {
-            Issuer = "QuotesApi",
-            Audience = "QuotesApi",
-            Claims = claims,
-            Expires = DateTime.UtcNow.AddMinutes(5),
-            SigningCredentials = new SigningCredentials(
-                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestSettings.JwtSigningKey)),
-                SecurityAlgorithms.HmacSha256)
-        });
-    }
+    private static string Token(string userId, string? scope = TestTokens.WriteScope) =>
+        TestTokens.Internal(userId, scope);
 
     private Task<HttpResponseMessage> CreateQuoteAsync(string? token) =>
         SendAsync(HttpMethod.Post, "/api/quotes", token,

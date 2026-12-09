@@ -61,14 +61,19 @@ The SQLite database is created automatically.
 
 ## Run tests
 
-From the `task8` folder:
+From the `Day3/Quotes` folder:
 
 ```bash
 dotnet test QuotesApi/QuotesApi.sln
 ```
 
-This runs both test projects: `QuotesApi.Tests` (clock and cancellation) and
-`QuotesApi.Tests.Domain` (aggregate invariants).
+This runs both test projects: `QuotesApi.Tests` (integration tests: auth,
+authorization, refresh tokens, cancellation) and `QuotesApi.Tests.Domain`
+(entity and aggregate invariants).
+
+**CI:** `.github/workflows/day3-quotes-tests.yml` (at the repository root) runs
+the same build and tests on every push and pull request that changes
+`Day3/Quotes`, and uploads the test results as an artifact.
 
 ## Dependency injection
 
@@ -131,8 +136,8 @@ POST/DELETE /api/quotes with  Authorization: Bearer <access_token>
   → UseAuthorization enforces RequireAuthorization(), or returns 401
 ```
 
-`POST` and `DELETE /api/quotes` require a token; both `GET`s and the collection
-endpoints stay open.
+Every mutating endpoint requires a token and a policy (see Authorization below);
+the `GET` endpoints and `/api/auth/*` stay open.
 
 **Settings** (`JwtOptions`, bound from the `Jwt` section with `IOptions` and
 validated at startup):
@@ -239,9 +244,11 @@ curl -i -X POST http://localhost:5000/api/quotes \
   -d '{"author":"Seneca","text":"We suffer more in imagination than in reality."}'
 ```
 
-The Entra token passes authentication, but the `can-edit-quotes` policy (see
-Authorization below) returns `403`, because Entra puts its scopes in `scp`, not
-`scope`. A token with a changed signature or payload gets `401`.
+The response is `201 Created`. Entra puts delegated scopes in one space-separated
+`scp` claim, while the policies check `scope`. After the Entra scheme validates a
+token, `OnTokenValidated` adds the matching internal scope
+(`scp` `Quotes.ReadWrite` → `scope` `quotes.write`), so both kinds of caller pass
+the same policies. A token with a changed signature or payload gets `401`.
 `QuotesApi.Tests/AuthSchemeSelectionTests.cs` covers the scheme selection.
 
 ## Authorization
@@ -249,14 +256,18 @@ Authorization below) returns `403`, because Entra puts its scopes in `scp`, not
 Authentication answers "who are you?" (`401` when the token is missing or
 invalid). Authorization answers "are you allowed?" (`403` when a valid caller
 breaks a rule). Endpoints name a **policy**, never a role, so a rule can change
-in one place. Both policies are defined in `Program.cs`:
+in one place. The policies are defined in `Program.cs`:
 
 | Policy | Kind | Rule | Applied to |
 |---|---|---|---|
-| `can-edit-quotes` | Claim-based | `RequireClaim("scope", "quotes.write")` | `POST` and `DELETE /api/quotes` |
+| `can-edit-quotes` | Claim-based | `RequireClaim("scope", "quotes.write")` | Every mutating endpoint |
 | `can-delete-own-quote` | Custom requirement | The caller's `sub` equals the quote's `CreatedBy` | `DELETE /api/quotes/{id}` |
+| `can-manage-own-collection` | Custom requirement | The caller's `sub` equals the collection's `OwnerId` | Add item, remove item, delete collection |
 
-- Internal tokens from `/api/auth/login` carry `scope = quotes.write`.
+- Internal tokens from `/api/auth/login` carry `scope = quotes.write`; Entra
+  tokens get it from `scp` `Quotes.ReadWrite` (see Entra ID above).
+- A new collection's owner is the caller's `sub`. An `ownerId` in the request
+  body is ignored, so nobody can create a collection in someone else's name.
 - `QuoteOwnerRequirement` (an `IAuthorizationRequirement`) names the rule, and
   `QuoteOwnerHandler` (an `AuthorizationHandler<QuoteOwnerRequirement>`) checks
   it. The handler is registered as scoped and gets `IQuoteRepository` from DI. It
@@ -277,6 +288,27 @@ in one place. Both policies are defined in `Program.cs`:
 `QuotesApi.Tests/AuthorizationPolicyTests.cs` covers each row with tokens signed
 by the test key, and `QuotesApi.Tests.Domain/QuoteOwnershipTests.cs` covers
 `Quote.IsOwnedBy`.
+
+### End-to-end auth tests
+
+`QuotesApi.Tests/EndpointSecurityTests.cs` runs the same checks against every
+mutating endpoint (create/delete quote, create/delete collection, add/remove
+item):
+
+| Case | Expected | Test |
+|---|---|---|
+| Anonymous | `401` | `Anonymous_gets_401` |
+| Authenticated, no `quotes.write` scope | `403` | `Authenticated_without_the_write_scope_gets_403` |
+| Authenticated with the scope, not the owner | `403` | `Authenticated_with_the_scope_but_not_the_owner_gets_403` |
+| Owner with the scope | `2xx` | `Owner_with_the_write_scope_succeeds` |
+| Expired token | `401` | `Expired_token_is_rejected_on_every_mutating_endpoint` (and `AuthTests`) |
+| Revoked refresh chain | `401` | `RefreshTokenTests.Reusing_a_rotated_token_revokes_the_whole_chain` |
+
+Two guard tests keep this complete. One scans the app's endpoints and fails if any
+`POST`, `PUT`, `PATCH` or `DELETE` outside `/api/auth/*` has no named policy. The
+other fails if a new mutating endpoint is missing from the test's endpoint list,
+so the matrix covers it too. `EntraScopeMappingTests.cs` covers the `scp` →
+`scope` mapping.
 
 ## Refresh token rotation
 
@@ -388,6 +420,7 @@ exception middleware returns as `400` ProblemDetails:
 
 ```bash
 curl -i -X POST http://localhost:5000/api/collections/1/items \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" -d '{"quoteId":1}'
 ```
 
@@ -470,7 +503,7 @@ license; version 8 and later need a paid license for commercial use.
 
 ```text
 QuotesApi/
-├── Authorization/     policy names, QuoteOwnerRequirement, QuoteOwnerHandler
+├── Authorization/     policy names, quote and collection owner requirements and handlers
 ├── Data/
 ├── Domain/
 ├── Extensions/
@@ -489,6 +522,9 @@ QuotesApi.Tests/
 ├── AuthTests.cs
 ├── AuthSchemeSelectionTests.cs
 ├── AuthorizationPolicyTests.cs
+├── EndpointSecurityTests.cs
+├── EntraScopeMappingTests.cs
+├── TestTokens.cs
 ├── RefreshTokenTests.cs
 └── TestSettings.cs
 QuotesApi.Tests.Domain/

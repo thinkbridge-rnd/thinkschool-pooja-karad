@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
@@ -97,6 +98,16 @@ public static class AuthServiceCollectionExtensions
                     ValidateLifetime = true,
                     ClockSkew = TimeSpan.FromSeconds(30)
                 };
+
+                // Runs only after the token's signature, issuer, audience and lifetime pass.
+                bearer.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = context =>
+                    {
+                        AddInternalScopes(context.Principal);
+                        return Task.CompletedTask;
+                    }
+                };
             });
 
         services.AddAuthorization();
@@ -105,6 +116,32 @@ public static class AuthServiceCollectionExtensions
         services.AddScoped<IAuthService, AuthService>();
 
         return services;
+    }
+
+    // Entra delegated scope (in "scp") → the internal permission the policies check (in "scope").
+    private static readonly Dictionary<string, string> EntraScopeMap = new(StringComparer.Ordinal)
+    {
+        ["Quotes.ReadWrite"] = "quotes.write"
+    };
+
+    /// <summary>
+    /// Entra puts delegated scopes in one space-separated "scp" claim, while internal
+    /// tokens use "scope". Adding the matching "scope" claims lets one set of policies
+    /// (RequireClaim("scope", ...)) serve both kinds of caller.
+    /// </summary>
+    public static void AddInternalScopes(ClaimsPrincipal? principal)
+    {
+        if (principal?.Identity is not ClaimsIdentity identity)
+            return;
+
+        var granted = identity.FindFirst("scp")?.Value
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
+
+        foreach (var entraScope in granted)
+        {
+            if (EntraScopeMap.TryGetValue(entraScope, out var scope) && !identity.HasClaim("scope", scope))
+                identity.AddClaim(new Claim("scope", scope));
+        }
     }
 
     /// <summary>

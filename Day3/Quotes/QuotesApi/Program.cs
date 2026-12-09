@@ -23,10 +23,15 @@ builder.Services.AddAuthorization(options =>
     // Custom requirement: only the quote's creator may delete it (QuoteOwnerHandler).
     options.AddPolicy(Policies.CanDeleteOwnQuote, policy =>
         policy.AddRequirements(new QuoteOwnerRequirement()));
+
+    // Custom requirement: only a collection's owner may change it (CollectionOwnerHandler).
+    options.AddPolicy(Policies.CanManageOwnCollection, policy =>
+        policy.AddRequirements(new CollectionOwnerRequirement()));
 });
 
-// Scoped, because the handler uses the request's repository and DbContext.
+// Scoped, because the handlers use the request's repositories and DbContext.
 builder.Services.AddScoped<IAuthorizationHandler, QuoteOwnerHandler>();
+builder.Services.AddScoped<IAuthorizationHandler, CollectionOwnerHandler>();
 
 var app = builder.Build();
 

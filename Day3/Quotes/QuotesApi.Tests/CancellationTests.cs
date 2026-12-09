@@ -45,6 +45,9 @@ public sealed class CancellationTests : IDisposable
     public async Task Cancelling_mid_request_stops_the_add_item_operation()
     {
         var client = _factory.CreateClient();
+        // The endpoint needs the quotes.write scope and the collection's owner ("user-1").
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", TestTokens.Internal("user-1"));
         using var cts = new CancellationTokenSource();
 
         var call = client.PostAsJsonAsync(
