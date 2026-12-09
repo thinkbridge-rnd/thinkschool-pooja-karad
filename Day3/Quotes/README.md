@@ -26,6 +26,7 @@ An ASP.NET Core 10 Minimal API built using Entity Framework Core and SQLite.
 - Cancellation that flows from the request through every layer to EF Core
 - Automatic database migrations at startup
 - JWT login with your own issuer; writes to `/api/quotes` need a bearer token
+- Microsoft Entra ID access tokens accepted alongside internal JWTs
 
 ## Run Locally
 
@@ -187,6 +188,58 @@ WWW-Authenticate: Bearer error="invalid_token", error_description="The token exp
 
 `QuotesApi.Tests/AuthTests.cs` covers the same cases automatically; the expired
 token is minted with a `FakeClock` set one hour in the past.
+
+## Entra ID
+
+The API also trusts access tokens issued by Microsoft Entra ID, for SPA users.
+Internal callers keep using `/api/auth/login`. Three schemes in
+`Extensions/AuthServiceCollectionExtensions.cs` make this work:
+
+| Scheme | Accepts |
+|---|---|
+| `Bearer` | Internal JWTs: HS256, issuer `QuotesApi`, signed with `Jwt:SigningKey` (unchanged) |
+| `Entra` | Entra v2 access tokens: `Authority = https://login.microsoftonline.com/{tenant}/v2.0`; signing keys come from Entra's OpenID metadata |
+| `InternalOrEntra` (default) | A policy scheme. It reads the token's `iss`: this tenant's v2 issuer goes to `Entra`, anything else to `Bearer` |
+
+The selector only reads `iss` to choose a scheme. The chosen scheme still
+validates the signature, issuer, audience and lifetime, so a token with a forged
+`iss` fails that scheme's checks.
+
+**Settings** (`EntraOptions`, bound from the `AzureAd` section and validated at
+startup). These are identifiers, not secrets, so they live in `appsettings.json`:
+
+| Setting | Value |
+|---|---|
+| `AzureAd:TenantId` | Directory (tenant) ID |
+| `AzureAd:ClientId` | Application (client) ID; v2 tokens use it as `aud` |
+| `AzureAd:Audience` | Application ID URI, `api://{client-id}`, also accepted as `aud` |
+
+**App registration** (Azure portal → Microsoft Entra ID → App registrations):
+
+1. Register `QuotesApi` as a single-tenant app.
+2. In **Expose an API**, set the Application ID URI to `api://{client-id}` and add
+   the scope `Quotes.ReadWrite`.
+3. Add the Azure CLI (`04b07795-8ddb-461a-bbee-02f9e1bf7b46`) as an authorized
+   client application for that scope, so `az` can request tokens.
+4. In **Manifest**, set `accessTokenAcceptedVersion` to `2`. Otherwise Entra
+   issues v1 tokens with issuer `https://sts.windows.net/{tenant}/`, and the API
+   rejects them.
+
+**Try it:**
+
+```bash
+az login --tenant <tenant-id>
+TOKEN=$(az account get-access-token \
+  --scope api://<client-id>/Quotes.ReadWrite --query accessToken -o tsv)
+
+curl -i -X POST http://localhost:5000/api/quotes \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"author":"Seneca","text":"We suffer more in imagination than in reality."}'
+```
+
+The response is `201 Created`. A token with a changed signature or payload gets `401`.
+`QuotesApi.Tests/AuthSchemeSelectionTests.cs` covers the scheme selection.
 
 ## Refresh token rotation
 
