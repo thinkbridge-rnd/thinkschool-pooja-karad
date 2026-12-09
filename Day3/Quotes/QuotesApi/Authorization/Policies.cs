@@ -8,4 +8,7 @@ public static class Policies
 
     // Custom requirement: only the user who created a quote may delete it.
     public const string CanDeleteOwnQuote = "can-delete-own-quote";
+
+    // Custom requirement: only a collection's owner may change or delete it.
+    public const string CanManageOwnCollection = "can-manage-own-collection";
 }

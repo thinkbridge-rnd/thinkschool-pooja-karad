@@ -1,0 +1,52 @@
+name: Day 3 Quotes API tests
+
+# Runs the Quotes API unit and integration tests (including the auth matrix)
+# whenever the Day 3 project or this workflow changes.
+on:
+  push:
+    paths:
+      - "Day3/Quotes/**"
+      - ".github/workflows/day3-quotes-tests.yml"
+  pull_request:
+    paths:
+      - "Day3/Quotes/**"
+      - ".github/workflows/day3-quotes-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Day3/Quotes/QuotesApi
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore QuotesApi.sln
+
+      - name: Build
+        run: dotnet build QuotesApi.sln --no-restore --configuration Release
+
+      # Tests set their own signing key and use temporary SQLite files: no secrets needed.
+      - name: Test
+        run: >
+          dotnet test QuotesApi.sln --no-build --configuration Release
+          --logger "console;verbosity=normal"
+          --logger "trx"
+          --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quotes-api-test-results
+          path: Day3/Quotes/QuotesApi/TestResults
