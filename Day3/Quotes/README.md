@@ -67,12 +67,13 @@ From the `Day3/Quotes` folder:
 dotnet test QuotesApi/QuotesApi.sln
 ```
 
-This runs all three test projects:
+This runs all four test projects:
 
 | Project | Kind | What it covers |
 |---|---|---|
 | `Quotes.Tests.Unit` | Unit (xUnit, FluentAssertions, NSubstitute) | One test class per production class: `QuoteRequestValidator`, `Quote`, `RefreshToken`, `AuthService`, `CollectionService` |
 | `QuotesApi.Tests.Domain` | Unit | Entity and aggregate invariants |
+| `Quotes.Tests.Integration` | Integration (`WebApplicationFactory`, in-memory SQLite, fake clock) | Every endpoint, success and failure paths, auth, ProblemDetails, migrations |
 | `QuotesApi.Tests` | Integration (`WebApplicationFactory`) | Auth, authorization, refresh tokens, cancellation |
 
 Unit tests are named `Method_StateUnderTest_ExpectedBehavior` and follow
@@ -84,6 +85,18 @@ interfaces, so its repositories are NSubstitute fakes.
 
 ```bash
 dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
+```
+
+**Integration tests.** `QuotesApiFactory : WebApplicationFactory<Program>` boots
+the real app in memory and replaces only two services in `ConfigureWebHost`: the
+`QuotesDbContext` (a uniquely named in-memory SQLite database) and `IClock` (a
+`FakeClock` the test can set). Middleware, JWT validation, policies, endpoints,
+repositories and EF migrations stay real; `Program.cs` runs `MigrateAsync()` on
+the empty database at startup. Every test creates its own factory and
+`HttpClient`, so each one gets a fresh database and nothing is shared.
+
+```bash
+dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"
 ```
 
 **CI:** `.github/workflows/day3-quotes-tests.yml` (at the repository root) runs
@@ -550,6 +563,14 @@ Quotes.Tests.Unit/
 ├── CollectionServiceTests.cs
 ├── FakeClock.cs
 └── InMemoryQuotesDb.cs
+Quotes.Tests.Integration/
+├── QuotesApiFactory.cs          WebApplicationFactory: in-memory SQLite + FakeClock
+├── QuoteEndpointsTests.cs
+├── CollectionEndpointsTests.cs
+├── AuthEndpointsTests.cs
+├── MigrationTests.cs
+├── Api.cs                       helpers that send real requests (login, create)
+└── FakeClock.cs
 QuotesApi.Tests.Domain/
 ├── CollectionInvariantTests.cs
 ├── QuoteOwnershipTests.cs
